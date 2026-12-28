@@ -1,46 +1,23 @@
 import os
 
-from groq import Groq
-from dotenv import load_dotenv
+from langchain_groq import ChatGroq
 
-load_dotenv()
+from app.core.config import GROQ_MODEL
 
 
 class LLMService:
+    def __init__(self) -> None:
+        self._model: ChatGroq | None = None
 
-    def __init__(self):
-
-        self.client = Groq(
-            api_key=os.getenv("GROQ_API_KEY")
-        )
-
-    def generate_answer(
-        self,
-        question,
-        context
-    ):
-
-        prompt = f"""
-You are a helpful assistant.
-
-Answer ONLY from the provided context.
-
-Context:
-{context}
-
-Question:
-{question}
-"""
-
-        response = self.client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt
-                }
-            ],
-            temperature=0
-        )
-
-        return response.choices[0].message.content
+    @property
+    def model(self) -> ChatGroq:
+        if self._model is None:
+            api_key = os.getenv("GROQ_API_KEY")
+            if not api_key:
+                raise RuntimeError("GROQ_API_KEY is not configured.")
+            self._model = ChatGroq(
+                model=GROQ_MODEL,
+                api_key=api_key,
+                temperature=0,
+            )
+        return self._model

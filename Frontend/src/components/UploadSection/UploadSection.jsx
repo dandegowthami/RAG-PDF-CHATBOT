@@ -8,188 +8,161 @@ import API from "../../services/api";
 import "./UploadSection.css";
 
 function UploadSection() {
-
-  const [file, setFile] = useState(null);
-
-  const [message, setMessage] =
-    useState("");
-
-  const [documents, setDocuments] =
-    useState([]);
+  const [files, setFiles] = useState([]);
+  const [message, setMessage] = useState("");
+  const [documents, setDocuments] = useState([]);
+  const [isUploading, setIsUploading] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
 
   const fetchDocuments = async () => {
-
     try {
-
-      const response =
-        await API.get(
-          "/documents"
-        );
-
-      setDocuments(
-        response.data.documents
-      );
-
+      const response = await API.get("/documents");
+      setDocuments(parseDocuments(response.data));
     } catch (error) {
-
-      console.log(error);
+      setMessage(getErrorMessage(error, "Unable to load documents."));
     }
   };
 
   useEffect(() => {
-
-    fetchDocuments();
-
+    let active = true;
+    const loadDocuments = async () => {
+      try {
+        const response = await API.get("/documents");
+        if (active) {
+          setDocuments(parseDocuments(response.data));
+        }
+      } catch (error) {
+        if (active) {
+          setMessage(getErrorMessage(error, "Unable to load documents."));
+        }
+      }
+    };
+    void loadDocuments();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const uploadPDF = async () => {
-
-    if (!file) return;
-
-    const formData =
-      new FormData();
-
-    formData.append(
-      "file",
-      file
-    );
+    if (!files.length || isUploading) return;
+    const formData = new FormData();
+    files.forEach((file) => formData.append("files", file));
+    setIsUploading(true);
 
     try {
-
-      const response =
-        await API.post(
-          "/upload",
-          formData
-        );
-
+      const response = await API.post("/upload/multiple", formData);
+      const { successful, failed, results } = response.data;
+      const failures = (results || [])
+        .filter((result) => result.status === "failed")
+        .map((result) => `${result.filename}: ${result.error}`);
       setMessage(
-        response.data.status
+        `${successful} PDF(s) processed successfully.${failed ? ` ${failed} failed. ${failures.join(" ")}` : ""}`
       );
-
-      fetchDocuments();
-
-      setFile(null);
-
+      await fetchDocuments();
+      setFiles([]);
+      const input = document.getElementById("pdf-upload-input");
+      if (input) input.value = "";
     } catch (error) {
-
-      console.log(error);
-
-      setMessage(
-        "Upload Failed"
-      );
+      setMessage(getErrorMessage(error, "Upload failed."));
+    } finally {
+      setIsUploading(false);
     }
   };
 
-  const deleteDocument = async (
-    pdfName
-  ) => {
-
+  const deleteDocument = async (document) => {
     try {
-
-      await API.delete(
-        `/document/${pdfName}`
-      );
-
-      fetchDocuments();
-
+      if (document.document_id && !document.document_id.startsWith("legacy:")) {
+        await API.delete(`/documents/${document.document_id}`);
+      } else {
+        await API.delete(`/document/${encodeURIComponent(document.pdf_name)}`);
+      }
+      await fetchDocuments();
     } catch (error) {
+      setMessage(getErrorMessage(error, "Unable to delete the document."));
+    }
+  };
 
-      console.log(error);
+  const clearDocuments = async () => {
+    if (!documents.length || isClearing) return;
+    if (!window.confirm("Delete all uploaded PDFs and their indexed chunks?")) return;
+    setIsClearing(true);
+    try {
+      const response = await API.delete("/clear");
+      setMessage(response.data.message);
+      setDocuments([]);
+    } catch (error) {
+      setMessage(getErrorMessage(error, "Unable to clear documents."));
+    } finally {
+      setIsClearing(false);
     }
   };
 
   return (
-
     <div className="upload-container">
-
-      <h3>
-        Upload PDF Document
-      </h3>
-
+      <h3>Upload PDF Document</h3>
       <div className="upload-box">
-
         <input
+          id="pdf-upload-input"
           type="file"
-          accept=".pdf"
-          onChange={(e) =>
-            setFile(
-              e.target.files[0]
-            )
-          }
+          accept="application/pdf,.pdf"
+          multiple
+          onChange={(event) => setFiles(Array.from(event.target.files || []))}
         />
-
-        <button
-          onClick={uploadPDF}
-        >
-          Upload PDF
+        <button onClick={uploadPDF} disabled={!files.length || isUploading}>
+          {isUploading ? "Processing..." : `Upload ${files.length || ""} PDF${files.length === 1 ? "" : "s"}`}
         </button>
-
       </div>
-
-      {message && (
-
-        <p className="message">
-
-          {message}
-
-        </p>
-
-      )}
-
+      {message && <p className="message">{message}</p>}
       <div className="documents-section">
-
-        <h4>
-          Uploaded Documents
-        </h4>
-
-        {
-
-          documents.length === 0
-
-          ?
-
-          <p>
-            No documents uploaded
-          </p>
-
-          :
-
-          documents.map(
-            (doc, index) => (
-
-              <div
-                key={index}
-                className="document-card"
+        <div className="documents-heading">
+          <h4>Uploaded Documents</h4>
+          <button
+            className="clear-btn"
+            onClick={clearDocuments}
+            disabled={!documents.length || isClearing}
+          >
+            {isClearing ? "Clearing..." : "Clear all"}
+          </button>
+        </div>
+        {documents.length === 0 ? (
+          <p>No documents uploaded</p>
+        ) : (
+          documents.map((doc) => (
+            <div key={doc.document_id || doc.pdf_name} className="document-card">
+              <span>
+                📄 {doc.pdf_name}
+                {doc.chunk_count != null && (
+                  <small className="chunk-count">{doc.chunk_count} chunks</small>
+                )}
+              </span>
+              <button
+                className="delete-btn"
+                onClick={() => deleteDocument(doc)}
+                aria-label={`Delete ${doc.pdf_name}`}
               >
-
-                <span>
-
-                  📄 {doc}
-
-                </span>
-
-                <button
-                  className="delete-btn"
-                  onClick={() =>
-                    deleteDocument(doc)
-                  }
-                >
-
-                  Delete
-
-                </button>
-
-              </div>
-
-            )
-          )
-        }
-
+                Delete
+              </button>
+            </div>
+          ))
+        )}
       </div>
-
     </div>
-
   );
+}
+
+function parseDocuments(data) {
+  if (Array.isArray(data.document_records)) return data.document_records;
+  return (data.documents || []).map((pdfName) => ({
+    document_id: null,
+    pdf_name: pdfName,
+  }));
+}
+
+function getErrorMessage(error, fallback) {
+  const detail = error.response?.data?.detail;
+  if (typeof detail === "string") return detail;
+  if (detail?.message) return detail.message;
+  return fallback;
 }
 
 export default UploadSection;

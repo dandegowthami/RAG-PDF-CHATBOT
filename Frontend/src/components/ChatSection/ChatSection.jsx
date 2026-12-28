@@ -10,12 +10,12 @@ import "./ChatSection.css";
 function ChatSection({
   clearChat
 }) {
-
   const [question, setQuestion] =
     useState("");
 
   const [messages, setMessages] =
     useState([]);
+  const [isSending, setIsSending] = useState(false);
 
   useEffect(() => {
 
@@ -29,71 +29,39 @@ function ChatSection({
   }, [clearChat]);
 
   const askQuestion = async () => {
-
-    if (!question.trim()) return;
+    const submittedQuestion = question.trim();
+    if (!submittedQuestion || isSending) return;
 
     const userMessage = {
-
       type: "user",
-
-      text: question
+      text: submittedQuestion
     };
 
-    setMessages((prev) => [
-
-      ...prev,
-
-      userMessage
-    ]);
+    setMessages((prev) => [...prev, userMessage]);
+    setIsSending(true);
 
     try {
-
-      const response =
-        await API.post(
-          "/ask",
-          {
-            question
-          }
-        );
-
-      const botMessage = {
-
-        type: "bot",
-
-        answer:
-          response.data.answer,
-
-        source:
-          response.data.source ||
-          response.data.sources
-      };
-
+      const response = await API.post("/ask", { question: submittedQuestion });
       setMessages((prev) => [
-
         ...prev,
-
-        botMessage
-      ]);
-
-    } catch (error) {
-
-      console.log(error);
-
-      setMessages((prev) => [
-
-        ...prev,
-
         {
-
           type: "bot",
-
-          answer:
-            "Something went wrong"
-        }
+          answer: response.data.answer,
+          sources: response.data.source_documents || [],
+        },
       ]);
+    } catch (error) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          type: "bot",
+          answer: getErrorMessage(error),
+        },
+      ]);
+    } finally {
+      setQuestion("");
+      setIsSending(false);
     }
-
-    setQuestion("");
   };
 
   return (
@@ -132,10 +100,25 @@ function ChatSection({
                     : (
 
                       <>
-
                         <p>
                           {msg.answer}
                         </p>
+                        {msg.sources?.length > 0 && (
+                          <div className="bot-sources">
+                            <strong>Sources</strong>
+                            <ul>
+                              {msg.sources.map((source, sourceIndex) => (
+                                <li key={`${source.document_id}-${source.page_number}-${sourceIndex}`}>
+                                  <span>
+                                    {source.filename}
+                                    {source.page_number != null && ` · page ${source.page_number}`}
+                                  </span>
+                                  {source.excerpt && <small>{source.excerpt}</small>}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
                       </>
                     )
                 }
@@ -150,13 +133,11 @@ function ChatSection({
       <div className="chat-input">
 
         <input
-
           type="text"
-
           placeholder="Ask something..."
-
           value={question}
-
+          disabled={isSending}
+          aria-label="Ask a question about uploaded PDFs"
           onChange={(e) =>
             setQuestion(
               e.target.value
@@ -177,8 +158,9 @@ function ChatSection({
 
         <button
           onClick={askQuestion}
+          disabled={isSending || !question.trim()}
         >
-          Send
+          {isSending ? "Thinking..." : "Send"}
         </button>
 
       </div>
@@ -186,6 +168,17 @@ function ChatSection({
     </div>
 
   );
+}
+
+function getErrorMessage(error) {
+  const detail = error.response?.data?.detail;
+  if (typeof detail === "string") return detail;
+  if (detail?.message) {
+    return detail.error
+      ? `${detail.message} ${detail.error}`
+      : detail.message;
+  }
+  return "Something went wrong while answering your question.";
 }
 
 export default ChatSection;

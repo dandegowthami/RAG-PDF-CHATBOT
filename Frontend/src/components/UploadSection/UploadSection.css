@@ -17,6 +17,42 @@
   margin-bottom:15px;
 }
 
+.documents-heading{
+
+  display:flex;
+
+  align-items:center;
+
+  justify-content:space-between;
+}
+
+.documents-heading h4{
+
+  margin-bottom:0;
+}
+
+.clear-btn{
+
+  border:1px solid #ef4444;
+
+  background:white;
+
+  color:#dc2626;
+
+  padding:6px 10px;
+
+  border-radius:6px;
+
+  cursor:pointer;
+}
+
+.clear-btn:disabled{
+
+  opacity:.5;
+
+  cursor:not-allowed;
+}
+
 .document-card{
 
   display:flex;
@@ -54,4 +90,13 @@
 .delete-btn:hover{
 
   background:#dc2626;
+}
+
+.chunk-count{
+
+  display:block;
+
+  margin-top:4px;
+
+  color:#6b7280;
 }
